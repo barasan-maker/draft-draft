@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>NPBドラフト・タクティカル・ビルダー (Position Sync Edition)</title>
+    <style>
+        body { font-family: 'Helvetica Neue', Arial, sans-serif; background: #1a202c; color: #e2e8f0; margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; }
+        .container { background: #fff; color: #2d3748; padding: 25px; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); width: 100%; max-width: 1300px; display: grid; grid-template-columns: 320px 1fr 300px; gap: 20px; }
+        h1 { grid-column: 1 / -1; text-align: center; color: #1a202c; margin: 0 0 10px 0; }
+        .section-title { font-size: 15px; font-weight: bold; border-bottom: 2px solid #edf2f7; padding-bottom: 5px; margin-bottom: 12px; color: #4a5568; }
+        
+        /* 操作パネル */
+        .control-panel { border-right: 1px solid #edf2f7; padding-right: 15px; }
+        .display { font-size: 20px; font-weight: bold; padding: 20px; background: #f7fafc; border-radius: 10px; border: 2px solid #d4af37; margin-bottom: 10px; text-align: center; min-height: 50px; color: #2d3748; }
+        .counter { font-size: 14px; margin-bottom: 10px; text-align: center; font-weight: bold; }
+        
+        /* ポジションナビ：埋まったら消える */
+        .pos-nav { background: #f0fff4; padding: 12px; border-radius: 8px; margin-bottom: 15px; border: 1px solid #c6f6d5; }
+        .pos-chip { display: inline-block; padding: 4px 8px; margin: 3px; border-radius: 4px; background: #3182ce; color: white; font-weight: bold; font-size: 12px; transition: 0.3s; }
+        .pos-chip.done { display: none; } /* 埋まったら非表示 */
+
+        /* オーダー表 */
+        table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        th, td { padding: 5px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+        select, input { border: 1px solid #cbd5e0; border-radius: 4px; padding: 4px; font-size: 11px; width: 100%; box-sizing: border-box; }
+        .row-pitcher { background: #fffaf0; }
+        
+        .btn-set { background: #edf2f7; border: 1px solid #cbd5e0; font-size: 10px; padding: 2px 5px; border-radius: 3px; cursor: pointer; width: 100%; }
+        .btn-set.active { background: #3182ce; color: white; animation: pulse 1s infinite; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.6; } 100% { opacity: 1; } }
+
+        /* ログ・履歴 */
+        .log-section { border-left: 1px solid #edf2f7; padding-left: 15px; }
+        .history-list, .save-log { font-size: 11px; height: 180px; overflow-y: auto; background: #f8fafc; padding: 10px; border-radius: 5px; border: 1px solid #e2e8f0; margin-bottom: 15px; }
+
+        button { cursor: pointer; font-weight: bold; border: none; border-radius: 5px; transition: 0.2s; }
+        .btn-roll { background: #d4af37; color: white; padding: 12px; width: 100%; margin-bottom: 8px; font-size: 16px; }
+        .btn-pass { background: #e53e3e; color: white; padding: 10px; width: 100%; font-size: 14px; }
+        .btn-reset { background: #718096; color: white; padding: 8px; width: 100%; margin-top: 10px; font-size: 12px; }
+        .btn-save { background: #48bb78; color: white; padding: 12px; width: 100%; margin-top: 10px; font-size: 15px; }
+        .btn-wiki { display: inline-block; background: #3182ce; color: white; padding: 6px 12px; text-decoration: none; border-radius: 4px; font-size: 13px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>ドラフト・タクティカル・ナイン (1995-2024)</h1>
+
+    <div class="control-panel">
+        <div class="section-title">抽選コントロール</div>
+        <div class="display" id="display">READY</div>
+        <div class="counter" id="counter">残り: 15回 | パス: 3回</div>
+        
+        <div class="pos-nav" id="pos-nav">
+            <div style="margin-bottom:8px; font-weight:bold; color: #2f855a;">獲得が必要なポジション:</div>
+            <div id="pos-chips"></div>
+        </div>
+
+        <button onclick="startRoll()" id="roll-btn" class="btn-roll">ルーレット開始</button>
+        <button onclick="usePass()" id="pass-btn" class="btn-pass" disabled>パスする</button>
+        
+        <div style="text-align: center; margin-top: 15px;">
+            <a id="wiki-link" class="btn-wiki" target="_blank" style="display:none;">Wikipediaを確認</a>
+        </div>
+        <button onclick="fullReset()" class="btn-reset">最初からやり直す</button>
+    </div>
+
+    <div class="order-section">
+        <div class="section-title">オーダー編成 (セットすると左のリストから消えます)</div>
+        <table>
+            <thead>
+                <tr><th width="10%">操作</th><th width="8%">打順</th><th width="18%">守備</th><th width="18%">年度</th><th width="20%">球団</th><th>選手名</th></tr>
+            </thead>
+            <tbody id="order-body"></tbody>
+        </table>
+        <button onclick="finishAndSave()" id="save-btn" class="btn-save">チームを完成させてログに保存</button>
+    </div>
+
+    <div class="log-section">
+        <div class="section-title">今回の抽選履歴</div>
+        <div class="history-list" id="history-list"></div>
+        <div class="section-title">完成チーム・ログ</div>
+        <div class="save-log" id="save-log"></div>
+    </div>
+</div>
+
+<script>
+    const allTeams = ["読売ジャイアンツ", "阪神タイガース", "中日ドラゴンズ", "横浜DeNAベイスターズ", "広島東洋カープ", "東京ヤクルトスワローズ", "福岡ソフトバンクホークス", "北海道日本ハムファイターズ", "千葉ロッテマリーンズ", "埼玉西武ライオンズ", "オリックス・バファローズ", "東北楽天ゴールデンイーグルス", "大阪近鉄バファローズ"];
+    const allPositions = ["(投)", "(捕)", "(一)", "(二)", "(三)", "(遊)", "(左)", "(中)", "(右)", "(指)"];
+    
+    let availableYears = [];
+    let remainingRolls = 15;
+    let remainingPasses = 3;
+    let currentResult = null;
+
+    const orderLabels = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "先発", "中継", "抑え"];
+    const defaultPos = ["(中)", "(二)", "(左)", "(一)", "(三)", "(右)", "(指)", "(捕)", "(遊)", "(投)", "(投)", "(投)"];
+
+    function getTeamsByYear(year) {
+        let baseTeams = ["読売ジャイアンツ", "阪神タイガース", "中日ドラゴンズ", "横浜DeNAベイスターズ", "広島東洋カープ", "東京ヤクルトスワローズ", "福岡ソフトバンクホークス", "北海道日本ハムファイターズ", "千葉ロッテマリーンズ", "埼玉西武ライオンズ", "オリックス・バファローズ"];
+        if (year >= 2004) { baseTeams.push("東北楽天ゴールデンイーグルス"); } else { baseTeams.push("大阪近鉄バファローズ"); }
+        return baseTeams;
+    }
+
+    function initTable() {
+        availableYears = Array.from({length: 30}, (_, i) => 1995 + i);
+        const tbody = document.getElementById('order-body');
+        tbody.innerHTML = "";
+        for (let i = 0; i < 12; i++) {
+            const row = document.createElement('tr');
+            if (i >= 9) row.className = "row-pitcher";
+            row.innerHTML = `
+                <td><button class="btn-set" onclick="setToRow(this)">セット</button></td>
+                <td>${orderLabels[i]}</td>
+                <td><select class="pos-sel" onchange="updatePosNav()">${allPositions.map(p => `<option value="${p}" ${p === defaultPos[i] ? 'selected' : ''}>${p}</option>`).join('')}</select></td>
+                <td><input type="text" class="year-val" style="background:#edf2f7" readonly placeholder="-"></td>
+                <td><input type="text" class="team-val" style="background:#edf2f7" readonly placeholder="-"></td>
+                <td><input type="text" class="name-in" placeholder="選手名を入力"></td>
+            `;
+            tbody.appendChild(row);
+        }
+        updatePosNav();
+    }
+
+    function updatePosNav() {
+        const chips = document.getElementById('pos-chips');
+        // 「年度(year-val)」が入力されている行の守備位置を取得
+        const filledPositions = Array.from(document.querySelectorAll('#order-body tr'))
+            .filter(row => row.querySelector('.year-val').value !== "")
+            .map(row => row.querySelector('.pos-sel').value);
+
+        // 未入力のポジションだけを表示
+        chips.innerHTML = allPositions.map(p => {
+            const isFilled = filledPositions.includes(p);
+            return `<span class="pos-chip ${isFilled ? 'done' : ''}">${p}</span>`;
+        }).join('');
+    }
+
+    function updateCounter() {
+        document.getElementById('counter').innerText = `残り: ${remainingRolls}回 | パス: ${remainingPasses}回`;
+        if (remainingRolls <= 0) {
+            document.getElementById('roll-btn').disabled = true;
+            document.getElementById('roll-btn').innerText = "ドラフト終了";
+        }
+    }
+
+    function startRoll() {
+        if (remainingRolls <= 0 || availableYears.length === 0) return;
+        const btn = document.getElementById('roll-btn');
+        btn.disabled = true;
+        document.querySelectorAll('.btn-set').forEach(b => b.classList.remove('active'));
+
+        const yearIdx = Math.floor(Math.random() * availableYears.length);
+        const year = availableYears[yearIdx];
+        const yearTeams = getTeamsByYear(year);
+        const team = yearTeams[Math.floor(Math.random() * yearTeams.length)];
+
+        let c = 0;
+        const timer = setInterval(() => {
+            const tempYear = availableYears[Math.floor(Math.random() * availableYears.length)];
+            const tempTeams = getTeamsByYear(tempYear);
+            document.getElementById('display').innerText = `${tempYear} / ${tempTeams[Math.floor(Math.random() * tempTeams.length)].slice(0,2)}`;
+            if (++c > 15) {
+                clearInterval(timer);
+                currentResult = { year, team, yearIdx };
+                document.getElementById('display').innerHTML = `<span style="color:#d97706">${year} / ${team.slice(0,3)}</span>`;
+                
+                const hList = document.getElementById('history-list');
+                const item = document.createElement('div');
+                item.style.fontSize = "11px"; item.style.borderBottom = "1px solid #eee";
+                item.innerText = `${16 - remainingRolls}回目: ${year} ${team.slice(0,3)}`;
+                hList.prepend(item);
+
+                document.getElementById('wiki-link').href = `https://ja.wikipedia.org/wiki/${year}年度新人選手選択会議_(日本プロ野球)`;
+                document.getElementById('wiki-link').style.display = "inline-block";
+                
+                document.querySelectorAll('.btn-set').forEach(b => {
+                    if (b.closest('tr').querySelector('.year-val').value === "") b.classList.add('active');
+                });
+
+                remainingRolls--;
+                availableYears.splice(yearIdx, 1);
+                updateCounter();
+                btn.disabled = false;
+                if (remainingPasses > 0) document.getElementById('pass-btn').disabled = false;
+            }
+        }, 40);
+    }
+
+    function setToRow(btn) {
+        if (!currentResult) return;
+        const row = btn.closest('tr');
+        row.querySelector('.year-val').value = currentResult.year;
+        row.querySelector('.team-val').value = currentResult.team;
+        
+        document.querySelectorAll('.btn-set').forEach(b => b.classList.remove('active'));
+        currentResult = null;
+        document.getElementById('pass-btn').disabled = true;
+        updatePosNav(); // ここでナビを更新
+    }
+
+    function usePass() {
+        if (remainingPasses <= 0 || !currentResult) return;
+        remainingPasses--;
+        currentResult = null;
+        document.querySelectorAll('.btn-set').forEach(b => b.classList.remove('active'));
+        const hList = document.getElementById('history-list');
+        const item = document.createElement('div');
+        item.style.color = "#e53e3e"; item.innerText = `>>> パス使用 (残:${remainingPasses})`;
+        hList.prepend(item);
+        updateCounter();
+        document.getElementById('pass-btn').disabled = true;
+    }
+
+    function finishAndSave() {
+        let teamName = prompt("チーム名を入力してください");
+        if (!teamName) return;
+        const rows = document.querySelectorAll('#order-body tr');
+        const teamData = Array.from(rows).map(r => ({
+            pos: r.querySelector('.pos-sel').value,
+            year: r.querySelector('.year-val').value,
+            team: r.querySelector('.team-val').value,
+            name: r.querySelector('.name-in').value
+        }));
+        const logEntry = { date: new Date().toLocaleString(), title: teamName, players: teamData };
+        let logs = JSON.parse(localStorage.getItem('NPB_Draft_V_Final_Sync') || '[]');
+        logs.unshift(logEntry);
+        localStorage.setItem('NPB_Draft_V_Final_Sync', JSON.stringify(logs));
+        renderLogs();
+        alert('保存しました！');
+    }
+
+    function renderLogs() {
+        const logArea = document.getElementById('save-log');
+        const logs = JSON.parse(localStorage.getItem('NPB_Draft_V_Final_Sync') || '[]');
+        logArea.innerHTML = logs.map(l => `
+            <div style="background:white; padding:5px; margin-bottom:5px; border-radius:3px; border:1px solid #eee;">
+                <strong>${l.title}</strong><br>
+                <small>${l.players.filter(p => p.name).map(p => p.name).join('/')}</small>
+            </div>
+        `).join('');
+    }
+
+    function fullReset() {
+        if (confirm('全リセットしますか？')) {
+            remainingRolls = 15; remainingPasses = 3; currentResult = null;
+            document.getElementById('display').innerText = "READY";
+            document.getElementById('history-list').innerHTML = "";
+            document.getElementById('roll-btn').disabled = false;
+            initTable(); updateCounter();
+        }
+    }
+    window.onload = () => { initTable(); renderLogs(); };
+</script>
+</body>
+</html>
